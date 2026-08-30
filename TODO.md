@@ -218,7 +218,22 @@ Tick items in the same PR that does the work.
   one is available. It stays the minority case by design: GPS fails exactly where victims
   usually are (indoors, trapped, underground), so the zone tag / hop-distance proxy remains
   the primary signal for most incidents, not a fallback for a feature that mostly works.
-- **Battery.** Continuous advertise + scan over 24–30h is real drain. Duty-cycling is a documented trade-off, not a solved number.
+- **Battery.** Continuous advertise + scan over 24–30h is real drain. Duty-cycling is a documented trade-off, not a solved number. What *is* now decided is the expensive optional work: `SlmPowerGate` refuses the language model below 8% (12% under alarm), on a battery fault, above 45 °C, or when the reserve — expressed as 12 hours of radio — would be spent. `PowerPolicy.SLM_DRAW_MA` and `MESH_IDLE_DRAW_MA` remain **estimates, not measurements on our hardware**; replacing them with real figures is a two-constant change.
+
+## On-device model — verified off-device only
+
+- [x] `[A]` llama.cpp built for arm64-v8a, four JNI calls, Qwen3-0.6B Q4_K_M in the APK.
+- [x] `[A]` model chosen by measurement against a real board, with two disqualifications
+      recorded rather than summarised (`LlmAdvisor.BUNDLED_MODEL_PREFERENCE`).
+- [ ] `[A]` **run it on a phone.** Everything below is verified on a laptop CPU only, because
+      no Android device was authorised over adb this session:
+      - the JNI load path and `llama_chat_apply_template` against this GGUF;
+      - tokens/second on an actual phone — `ASSUMED_TOKENS_PER_SECOND` is set to 8 as a guess
+        against 37-45 measured on a laptop;
+      - real mAh per generation, which would replace the estimated draw constants;
+      - the camera burst binding and `ImageAnalysis` row stride on real hardware;
+      - `SpeechRecognizer` with `EXTRA_PREFER_OFFLINE` — this fails on a device with no
+        offline language pack, and `VoiceBridge` reports that but has never been seen doing it.
 
 ## Docs
 

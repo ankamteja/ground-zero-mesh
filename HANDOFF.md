@@ -1,3 +1,44 @@
+# Handoff — where things stand (2026-08-31)
+
+`main` + `feat/on-device-slm`. `./gradlew test` is **420 tests** (core 346 / app 74), all
+green; `:app:assembleDebug` produces a **510 MB** APK containing the model.
+
+## What landed this session
+
+**The model moved onto the phone.** llama.cpp (pinned at b6100, arm64-v8a, CPU backend) in a
+new `:slm` module behind four JNI calls, with Qwen3-0.6B Q4_K_M shipped inside the APK as
+`libgzm-model.so` in `jniLibs`. The advisory no longer needs a responder's laptop running
+ollama — which was the one part of this system that still depended on infrastructure, in a
+system built for its absence.
+
+**A battery gate decides whether that model may run.** The order is not negotiable and is
+under test: `MathEngine` projects, `DangerScore` smooths, the envelope goes out over the mesh
+— and only then is the battery consulted about whether a language model may comment. See
+`SlmPowerGate` and `docs/battery-and-no-typing.md`.
+
+**The camera is a two-second burst per incident**, feeding four deterministic vision features
+into slots 12-15. Those weights were taken out of the existing channels, not added, because
+the weight sum is what every downstream threshold is calibrated against.
+
+**No text field on the victim screen.** Three tiles, one 180 dp button, and voice in both
+directions.
+
+## What is measured and what is not
+
+Measured, on a laptop CPU, against a real prompt and an identical board:
+
+- five candidate models compared; `qwen2.5:0.5b` disqualified for fabricating evidence,
+  `gemma3:270m` for returning nothing. `qwen3:0.6b` ships. Full table in
+  `LlmAdvisor.BUNDLED_MODEL_PREFERENCE`.
+- the exact GGUF that ships, through llama.cpp: 961 ms load, 2.4 s answer, 37 tok/s.
+
+**Not measured on a phone.** The S25 is unauthorised over adb this session, so nothing in the
+list above has run on Android hardware. Specifically unverified on device: the JNI load path,
+the camera burst, `SpeechRecognizer` offline, and every battery figure. `PowerPolicy`'s draw
+constants are estimates and say so in their own doc comment.
+
+---
+
 # Handoff — where things stand (2026-08-30, night)
 
 Written fresh, replacing the earlier version — everything it tracked is now either landed or
