@@ -58,13 +58,18 @@ class OllamaClient(
      * the model stays put.
      */
     private val keepAlive: String = DEFAULT_KEEP_ALIVE,
-) {
+) : ChatEngine {
+
+    /** Named for a status line: a responder needs to know the answer came off-device. */
+    override val name: String get() = "ollama @ $baseUrl"
+
+    override fun available(): Boolean = isUp()
 
     /** Model names the server currently holds, in the order it lists them. Empty if it is down. */
     fun models(): List<String> = catalogue().map { it.name }
 
     /** The same list with each model's advertised capabilities. Empty if the server is down. */
-    fun catalogue(): List<ModelInfo> = try {
+    override fun catalogue(): List<ModelInfo> = try {
         Json.asList(Json.asObject(Json.parse(get("/api/tags")))?.get("models")).mapNotNull { entry ->
             val obj = Json.asObject(entry) ?: return@mapNotNull null
             Json.str(obj, "name")?.let { ModelInfo(it, Json.strList(obj, "capabilities")) }
@@ -89,6 +94,21 @@ class OllamaClient(
      * @throws IOException when the server is unreachable, returns non-200, or the reply has
      *   no content — never a fabricated or partial answer.
      */
+    override fun chat(
+        model: String,
+        messages: List<ChatMessage>,
+        options: ChatOptions,
+    ): ChatReply = chat(
+        model = model,
+        messages = messages,
+        temperature = options.temperature,
+        maxTokens = options.maxTokens,
+        contextTokens = options.contextTokens,
+        // Ollama picks its own thread count; ChatOptions.threads is honoured by the
+        // on-device engine, where it is a battery decision rather than a tuning knob.
+        disableThinking = options.disableThinking,
+    )
+
     fun chat(
         model: String,
         messages: List<ChatMessage>,
@@ -170,7 +190,7 @@ class OllamaClient(
      * Best-effort: a failure here is not worth reporting, because the first real request
      * will load the model anyway and report its own failure properly.
      */
-    fun warmUp(model: String): Boolean = try {
+    override fun warmUp(model: String): Boolean = try {
         post(
             "/api/chat",
             "{" + Json.field("model", model) + "," + Json.raw("messages", "[]") + "," +

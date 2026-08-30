@@ -45,7 +45,7 @@ class AdvisorServerTest {
         val fake = FakeOllama(reply = reply).start()
         ollama = fake
         val advisor = LlmAdvisor(
-            client = OllamaClient(fake.baseUrl, connectTimeoutMs = 1_000, readTimeoutMs = 5_000),
+            engine = OllamaClient(fake.baseUrl, connectTimeoutMs = 1_000, readTimeoutMs = 5_000),
             knowledge = KnowledgeBase.bundled(),
         )
         val srv = AdvisorServer(
@@ -177,7 +177,7 @@ class AdvisorServerTest {
         val srv = AdvisorServer(
             port = 0,
             advisor = LlmAdvisor(
-                client = OllamaClient(fake.baseUrl, connectTimeoutMs = 500, readTimeoutMs = 2_000),
+                engine = OllamaClient(fake.baseUrl, connectTimeoutMs = 500, readTimeoutMs = 2_000),
                 knowledge = KnowledgeBase.bundled(),
             ),
             fetchSnapshot = { snapshot },

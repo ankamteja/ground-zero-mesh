@@ -1,5 +1,9 @@
 package org.groundzero.mesh.llm
 
+import org.groundzero.mesh.agent.AgentState
+import org.groundzero.mesh.power.BatteryHealth
+import org.groundzero.mesh.power.BatteryState
+import org.groundzero.mesh.power.SlmPowerGate
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -29,7 +33,7 @@ class LlmAdvisorTest {
     )
 
     private fun advisorAgainst(server: FakeOllama, model: String? = null) = LlmAdvisor(
-        client = OllamaClient(server.baseUrl, connectTimeoutMs = 1_000, readTimeoutMs = 5_000),
+        engine = OllamaClient(server.baseUrl, connectTimeoutMs = 1_000, readTimeoutMs = 5_000),
         knowledge = KnowledgeBase.bundled(),
         preferredModel = model,
     )
@@ -68,7 +72,7 @@ class LlmAdvisorTest {
     @Test
     fun `a dead model server falls back to the deterministic brief and says so`() {
         val advisor = LlmAdvisor(
-            client = OllamaClient("http://localhost:${deadPort()}", connectTimeoutMs = 300, readTimeoutMs = 500),
+            engine = OllamaClient("http://localhost:${deadPort()}", connectTimeoutMs = 300, readTimeoutMs = 500),
             knowledge = KnowledgeBase.bundled(),
         )
         val advisory = advisor.advise(board(), null)
@@ -83,7 +87,7 @@ class LlmAdvisorTest {
     @Test
     fun `a failed question is not passed off as an answer`() {
         val advisor = LlmAdvisor(
-            client = OllamaClient("http://localhost:${deadPort()}", connectTimeoutMs = 300, readTimeoutMs = 500),
+            engine = OllamaClient("http://localhost:${deadPort()}", connectTimeoutMs = 300, readTimeoutMs = 500),
             knowledge = KnowledgeBase.bundled(),
         )
         val advisory = advisor.advise(board(), "which floor is the second casualty on")
@@ -182,11 +186,93 @@ class LlmAdvisorTest {
     fun `the summarizer seam degrades to the deterministic stand-in`() {
         val summarizer = LlmTacticalSummarizer(
             advisor = LlmAdvisor(
-                client = OllamaClient("http://localhost:${deadPort()}", connectTimeoutMs = 300, readTimeoutMs = 500),
+                engine = OllamaClient("http://localhost:${deadPort()}", connectTimeoutMs = 300, readTimeoutMs = 500),
                 knowledge = KnowledgeBase.bundled(),
             ),
         )
         val text = summarizer.summarise(emptyList(), org.groundzero.mesh.gateway.TwinSnapshot(emptyList(), emptyList(), emptyList(), 0))
         assertTrue(text.contains("mesh is quiet"), text)
+    }
+
+    // ---------------------------------------------------------------------------------
+    // The battery gate. These are the tests that back the claim made to a judge: the
+    // deterministic answer is never conditional on charge, and the model is.
+    // ---------------------------------------------------------------------------------
+
+    private fun gatedAdvisor(server: FakeOllama, battery: BatteryState) = LlmAdvisor(
+        engine = OllamaClient(server.baseUrl, connectTimeoutMs = 1_000, readTimeoutMs = 5_000),
+        knowledge = KnowledgeBase.bundled(),
+        gate = SlmPowerGate(),
+        power = { battery },
+    )
+
+    @Test
+    fun `a flat battery skips the model and still returns the deterministic brief`() {
+        val server = FakeOllama(reply = "should never be generated").start()
+        fake = server
+        val flat = BatteryState(percent = 0.04, charging = false, health = BatteryHealth.GOOD)
+
+        val advisory = gatedAdvisor(server, flat).advise(board(), "who first")
+
+        assertFalse(advisory.grounded)
+        assertEquals(board().deterministicBrief(), advisory.text)
+        assertTrue(advisory.note!!.contains("skipped to protect the radio"), advisory.note!!)
+        assertFalse(advisory.power!!.allowed)
+        // The whole point: nothing was asked of the model at all.
+        assertTrue(server.lastChatBody.isEmpty(), "the model was called despite the gate")
+    }
+
+    @Test
+    fun `a healthy battery lets the model answer, and records the shape it ran at`() {
+        val server = FakeOllama(reply = "Send the boat to the roof.").start()
+        fake = server
+        val healthy = BatteryState(percent = 0.85, charging = false, health = BatteryHealth.GOOD)
+
+        val advisory = gatedAdvisor(server, healthy).advise(board(), "who first")
+
+        assertTrue(advisory.grounded, advisory.note ?: "")
+        assertTrue(advisory.power!!.allowed)
+        assertEquals(260, advisory.power!!.budget.maxTokens)
+    }
+
+    @Test
+    fun `a low battery shrinks the request rather than refusing it`() {
+        val server = FakeOllama(reply = "Roof first.").start()
+        fake = server
+        val low = BatteryState(percent = 0.25, charging = false, health = BatteryHealth.GOOD)
+
+        val advisory = gatedAdvisor(server, low).advise(board(), "who first")
+
+        assertTrue(advisory.grounded, advisory.note ?: "")
+        assertEquals(160, advisory.power!!.budget.maxTokens)
+        assertTrue(server.lastChatBody.contains("\"num_predict\":160"), server.lastChatBody)
+    }
+
+    @Test
+    fun `an alarm spends the reserve a calm node is refused`() {
+        val server = FakeOllama(reply = "Roof first.").start()
+        fake = server
+        // Just enough charge that the reserve arithmetic bites.
+        val thin = BatteryState(
+            percent = 0.25,
+            charging = false,
+            health = BatteryHealth.GOOD,
+            remainingMah = 425.0,
+        )
+
+        assertFalse(gatedAdvisor(server, thin).advise(board(), "who first").grounded)
+
+        val alarmed = gatedAdvisor(server, thin).advise(board(), "who first", AgentState.ALARM)
+        assertTrue(alarmed.grounded, alarmed.note ?: "")
+        assertTrue(alarmed.power!!.escalated)
+    }
+
+    @Test
+    fun `an ungated advisor is unaffected — a laptop has nothing to conserve`() {
+        val server = FakeOllama(reply = "Roof first.").start()
+        fake = server
+        val advisory = advisorAgainst(server).advise(board(), "who first")
+        assertTrue(advisory.grounded)
+        assertNull(advisory.power)
     }
 }

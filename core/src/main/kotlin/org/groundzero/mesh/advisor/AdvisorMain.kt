@@ -51,7 +51,7 @@ object AdvisorMain {
         val knowledge = KnowledgeBase.bundled() +
             (config.corpus?.let { KnowledgeBase.fromDirectory(it) } ?: KnowledgeBase(emptyList()))
         val advisor = LlmAdvisor(
-            client = OllamaClient(config.ollamaUrl),
+            engine = OllamaClient(config.ollamaUrl),
             knowledge = knowledge,
             preferredModel = config.model,
         )
