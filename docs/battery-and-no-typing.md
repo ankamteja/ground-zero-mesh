@@ -150,5 +150,51 @@ microphone, the camera and GPS are all declined.
 
 ---
 
+## 3. The follow-up question we had not answered
+
+Raised by a background research pass, not by a judge, and worth having a reply ready for:
+
+> *"Your battery gate creates two tiers of casualty. A phone with charge gets an AI advisory;
+> a depleted one sends a bare number. You have reproduced digital inequality inside a disaster,
+> at the moment equity matters most."*
+
+The answer is that the tiers are not what they look like.
+
+**The thing that gets someone rescued is in tier one, and tier one is never gated.** The
+severity, the danger score, the evidence flags, the hop distance and the ranking are computed
+and sent by every phone regardless of charge. What the gate withholds is *English prose about
+a board a responder is already looking at.* A responder who receives the deterministic brief
+instead of a generated paragraph has the same ranking, the same evidence and the same
+recommended order — that is what `BoardView.deterministicBrief` produces, and the model is
+forbidden from changing any of it.
+
+**And the gate protects the depleted phone, not the charged one.** The phone that would have
+spent 6 mAh generating a paragraph is the phone closest to going silent, and a silent node
+stops relaying *other people's* reports. Refusing the model at 6% is how that casualty stays
+on the mesh until morning.
+
+The honest residue: a well-charged phone does get a more fluent explanation. We think prose
+quality is the right thing to make unequal, and the ranking is the right thing to keep equal.
+
+## 4. On novelty, stated carefully
+
+A literature pass turned up **no published deployment or paper pairing an offline peer-to-peer
+mesh with an on-device language model.** The nearest neighbours all assume a backhaul:
+device-edge LLM collaboration, UAV disaster response with a vision model, federated
+fine-tuning with an aggregation server.
+
+That is a search result, not a proof. The claim to make in front of a judge is *"we could not
+find prior art for this combination"*, never *"nobody has done this"* — the second is not
+something a literature search can establish.
+
+Power-aware gating of inference **does** have prior art (entropy-driven early exit,
+margin-gated device-versus-edge routing, predictive early termination). Ours differs in what
+it is protecting: those techniques save energy per token inside a generation, where this one
+decides whether a generation happens at all, against a radio reserve measured in hours.
+
+---
+
 *Every claim on this page is backed by code in this repository or by a measurement recorded
-in it. Where something is an estimate, it says so.*
+in it. Where something is an estimate, it says so. The literature claims in section 4 come
+from an automated research pass and their specific citations have not been verified by hand —
+do not put a paper number on a slide without opening it first.*
