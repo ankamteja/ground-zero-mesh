@@ -19,3 +19,4 @@ rootProject.name = "ground-zero-mesh"
 
 include(":core")
 include(":app")
+include(":slm")

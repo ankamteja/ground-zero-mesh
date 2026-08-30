@@ -29,3 +29,7 @@ web/dist/
 
 # Claude Code worktrees — a full nested checkout per worktree, never meant to be committed.
 .claude/
+
+# The bundled model. ~520 MB of weights that do not belong in git history — fetch it with
+# tools/fetch-model.sh, which is reproducible and pins the exact quantisation.
+app/src/main/jniLibs/**/libgzm-model.so

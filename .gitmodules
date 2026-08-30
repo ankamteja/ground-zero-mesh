@@ -1,3 +1,5 @@
 [submodule "slm/src/main/cpp/llama.cpp"]
 	path = slm/src/main/cpp/llama.cpp
 	url = https://github.com/ggml-org/llama.cpp.git
+	shallow = true
+	branch = b6100
