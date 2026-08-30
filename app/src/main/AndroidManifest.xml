@@ -56,6 +56,24 @@
     -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
+    <!--
+      Optional in exactly the same way as the microphone and GPS, and load-bearing for the
+      same reason: declining it costs the four vision feature slots and nothing else. See
+      permissions/MeshPermissions.kt's CAMERA_PERMISSION and sensors/CameraBridge.kt.
+
+      The camera is never held open. CameraBridge takes a two-second burst when a sensory
+      window opens and unbinds; a viewfinder that stayed live would be the single largest
+      battery line in this app.
+    -->
+    <uses-permission android:name="android.permission.CAMERA" />
+
+    <!--
+      Recording an incident writes an MP4 to app-private storage. No storage permission is
+      declared and none is needed: getFilesDir() has never required one, and asking for
+      READ_MEDIA_* to write a file only this app reads would be requesting access to the
+      user's whole photo library for nothing.
+    -->
+
     <!-- Scanning must survive screen-off -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission
@@ -84,7 +102,42 @@
     <uses-permission
         android:name="android.permission.FOREGROUND_SERVICE_LOCATION"
         tools:targetApi="upside_down_cake" />
+    <!--
+      14+ (API 34): same rule again, this time for the camera. The type is applied per-launch
+      in MeshForegroundService.foregroundServiceTypes() rather than unconditionally, because
+      promoting with a type whose permission is missing throws SecurityException and takes the
+      service down on launch — which is the exact crash a fresh install hit on the microphone
+      type before RECORD_AUDIO was requested.
+    -->
+    <uses-permission
+        android:name="android.permission.FOREGROUND_SERVICE_CAMERA"
+        tools:targetApi="upside_down_cake" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!--
+      Declared optional so the app installs on a phone with no camera. A tablet without one
+      is still a perfectly good relay, and `required="true"` would make the Play listing and
+      the installer refuse it.
+    -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+
+    <!--
+      Speech recognition and text-to-speech live in other packages, and on Android 11+ a
+      package this app does not declare is invisible to it — SpeechRecognizer.isRecognitionAvailable
+      returns false for a recogniser that is installed and working. These two queries are what
+      make "ask out loud" resolve at all on a modern device.
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
 
     <application
         android:allowBackup="false"
@@ -104,7 +157,7 @@
         <service
             android:name=".service.MeshForegroundService"
             android:exported="false"
-            android:foregroundServiceType="connectedDevice|microphone|location" />
+            android:foregroundServiceType="connectedDevice|microphone|location|camera" />
 
     </application>
 </manifest>

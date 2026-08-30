@@ -30,6 +30,7 @@ import org.groundzero.mesh.app.node.RelayHostStore
 import org.groundzero.mesh.app.node.RoleStore
 import org.groundzero.mesh.app.permissions.MeshPermissions
 import org.groundzero.mesh.app.service.MeshForegroundService
+import org.groundzero.mesh.app.ui.theme.GroundZeroTheme
 
 class MainActivity : ComponentActivity() {
 
@@ -45,7 +46,7 @@ class MainActivity : ComponentActivity() {
         // cover. Before the stack exists, the persisted role is the honest answer.
         if (!MeshStack.isInstalled) nodeViewModel.selectRole(RoleStore.get(this))
         setContent {
-            MaterialTheme {
+            GroundZeroTheme {
                 Surface(Modifier.fillMaxSize()) {
                     var granted by remember { mutableStateOf(MeshPermissions.allGranted(this)) }
                     val requester = rememberLauncherForActivityResult(

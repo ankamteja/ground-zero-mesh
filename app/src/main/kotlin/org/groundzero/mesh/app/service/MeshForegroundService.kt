@@ -3,7 +3,6 @@ package org.groundzero.mesh.app.service
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -13,6 +12,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
+import androidx.lifecycle.LifecycleService
 import org.groundzero.mesh.agent.NodeAgent
 import org.groundzero.mesh.app.NodeIdStore
 import org.groundzero.mesh.app.gateway.GatewayController
@@ -26,12 +26,15 @@ import org.groundzero.mesh.app.node.RelayHostStore
 import org.groundzero.mesh.app.node.GatewayStore
 import org.groundzero.mesh.app.node.RoleStore
 import org.groundzero.mesh.app.permissions.MeshPermissions
+import org.groundzero.mesh.app.power.BatteryBridge
 import org.groundzero.mesh.app.sensors.AudioBridge
+import org.groundzero.mesh.app.sensors.CameraBridge
 import org.groundzero.mesh.app.sensors.GpsBridge
 import org.groundzero.mesh.app.sensors.SensorBridge
 import org.groundzero.mesh.app.transport.StoreAndForward
 import org.groundzero.mesh.propagation.Envelope
 import org.groundzero.mesh.propagation.Gossip
+import org.groundzero.mesh.power.PowerPolicy
 import org.groundzero.mesh.propagation.NodeId
 import org.groundzero.mesh.transport.TcpTransport
 
@@ -52,7 +55,7 @@ import org.groundzero.mesh.transport.TcpTransport
  * instead; that table's own `decayTick` runs in [maintenance], so peers still decay and go
  * SILENT on time. The agent's copy of that concern is simply unused here.
  */
-class MeshForegroundService : Service() {
+class MeshForegroundService : LifecycleService() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var wakeLock: PowerManager.WakeLock? = null
@@ -60,6 +63,8 @@ class MeshForegroundService : Service() {
     private var sensors: SensorBridge? = null
     private var gps: GpsBridge? = null
     private var audio: AudioBridge? = null
+    private var camera: CameraBridge? = null
+    private var battery: BatteryBridge? = null
     val storeAndForward = StoreAndForward()
 
     private val maintenance = object : Runnable {
@@ -117,10 +122,37 @@ class MeshForegroundService : Service() {
         radio.onPeerConnected { peer -> replayTo(radio, peer) }
         radio.start()
 
-        // Built before the sensor bridge because the bridge pulls from it on every tick.
+        // Built before the sensor bridge because the bridge pulls from both on every tick.
         val microphone = AudioBridge(this)
         audio = microphone
-        sensors = SensorBridge(this, handler) { microphone.latest }
+
+        val batteryReader = BatteryBridge(this)
+        battery = batteryReader
+
+        // The camera's own power rule, and it is stricter than the model's: the camera draws
+        // several times what a generation does per second it is open, and unlike the model it
+        // cannot be made shorter. Below the hard floor, on a fatal battery, or when the
+        // platform is throttling, the burst simply does not happen and the vision slots stay
+        // zero — which the vector already treats as "no claim" rather than "nothing there".
+        val lens = CameraBridge(this) {
+            val now = batteryReader.read()
+            !now.health.fatal &&
+                (now.thermalSeverity ?: 0) < PowerPolicy.THERMAL_DENY_AT &&
+                (now.temperatureC ?: 0.0) < PowerPolicy.THERMAL_DENY_C &&
+                (now.charging || now.percent >= PowerPolicy.HARD_FLOOR_PERCENT)
+        }
+        camera = lens
+
+        sensors = SensorBridge(
+            context = this,
+            handler = handler,
+            audio = { microphone.latest },
+            vision = { lens.latest },
+            // A window opening is the one moment a frame is worth the battery. `this` is the
+            // LifecycleOwner: the burst is bound to the service's lifecycle, so it survives
+            // the screen going off and dies with the service rather than with a screen.
+            onWindowOpened = { lens.captureBurst(this) },
+        )
         gps = GpsBridge(this) { lat, lon -> MeshStack.updateGpsFix(lat, lon) }
         // Restore the role the responder had picked before this instance existed — MeshStack
         // otherwise comes up as NODE regardless of what the (possibly still-running) UI shows.
@@ -188,6 +220,9 @@ class MeshForegroundService : Service() {
             // A relay in a stairwell has no business holding the microphone open: it cannot
             // originate a report, so nothing downstream could ever read what it heard.
             audio?.stop()
+            // Same argument, and it matters more here: a camera left bound in a relay role
+            // would be the largest draw in the app, spent on frames nothing reads.
+            camera?.stop()
         }
         // The board is part of the gateway role, not just of a screen someone is looking at.
         // GatewayController.start used to be reachable only from ResponderScreen's button, so
@@ -214,6 +249,7 @@ class MeshForegroundService : Service() {
      * again and gets another shot at it. Cheap: [GpsBridge.start] no-ops if already running.
      */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        super.onStartCommand(intent, flags, startId)
         // Re-promote *before* starting the bridges. A grant that arrived after onCreate
         // widens the type mask, and on 14+ the mask — not the permission on its own — is what
         // decides whether location and audio keep being delivered once the app is no longer
@@ -257,6 +293,9 @@ class MeshForegroundService : Service() {
         if (MeshPermissions.locationGranted(this)) {
             types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
         }
+        if (MeshPermissions.cameraGranted(this)) {
+            types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+        }
         startForeground(NOTIF_ID, notification, types)
     }
 
@@ -269,6 +308,9 @@ class MeshForegroundService : Service() {
         gps = null
         audio?.stop()
         audio = null
+        camera?.stop()
+        camera = null
+        battery = null
         MeshStack.onRoleChange(null)
         MeshStack.clear()
         transport?.stop()
@@ -278,7 +320,10 @@ class MeshForegroundService : Service() {
         super.onDestroy()
     }
 
-    override fun onBind(intent: Intent?): IBinder? = null
+    override fun onBind(intent: Intent): IBinder? {
+        super.onBind(intent)
+        return null
+    }
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return

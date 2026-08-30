@@ -7,6 +7,10 @@ android {
     namespace = "org.groundzero.mesh.app"
     compileSdk = 35
 
+    // Matched to :slm, which is where the real NDK requirement is. Left unset, AGP picks its
+    // own default version and fails the build if that exact one is not installed.
+    ndkVersion = "27.0.12077973"
+
     defaultConfig {
         applicationId = "org.groundzero.mesh.app"
         minSdk = 24
@@ -43,6 +47,25 @@ android {
 
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+
+        // Legacy packaging, on purpose, and the reason is the model.
+        //
+        // With the modern default (`useLegacyPackaging = false`) native libraries are stored
+        // uncompressed *inside* the APK and loaded straight out of it — they are never
+        // written to `nativeLibraryDir`. That is excellent for real libraries and useless
+        // for the GGUF, which is not loaded by `System.loadLibrary` at all: llama.cpp needs a
+        // path it can mmap. Legacy packaging makes the installer extract everything in
+        // `jniLibs` to a real directory, which is what turns `libgzm-model.so` into an
+        // ordinary file the model loader can open. See ModelStore for the whole argument.
+        //
+        // The cost is honest and worth stating: the model is then stored twice on the
+        // device, once compressed in the APK and once extracted.
+        jniLibs.useLegacyPackaging = true
+
+        // The model is not an ELF object and llvm-strip says so, loudly, on every build. It
+        // recovers and packages the file unchanged, but the message reads exactly like a
+        // broken native library, which is the wrong thing to leave in a build log.
+        jniLibs.keepDebugSymbols += "**/libgzm-model.so"
     }
 }
 
@@ -68,6 +91,12 @@ tasks.register<JavaExec>("runHeadlessGateway") {
 dependencies {
     implementation(project(":core"))
 
+    // The on-device model. Split into its own module so that the NDK/CMake build of
+    // llama.cpp — the slowest and most fragile part of this project's build — is not in the
+    // path of every app compile, and so `core` stays a plain JDK library with no Android
+    // dependency of any kind.
+    implementation(project(":slm"))
+
     implementation(platform("androidx.compose:compose-bom:2024.06.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
@@ -82,6 +111,15 @@ dependencies {
 
     // L3 responder gateway: tiny embedded HTTP server on the gateway phone.
     implementation("org.nanohttpd:nanohttpd:2.3.1")
+
+    // Camera. `camera-video` is the recorder; `camera-view` is deliberately absent — the
+    // victim screen shows no viewfinder, because a person deciding whether to press SOS
+    // should not be composing a shot.
+    val cameraX = "1.3.4"
+    implementation("androidx.camera:camera-core:$cameraX")
+    implementation("androidx.camera:camera-camera2:$cameraX")
+    implementation("androidx.camera:camera-lifecycle:$cameraX")
+    implementation("androidx.camera:camera-video:$cameraX")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 
