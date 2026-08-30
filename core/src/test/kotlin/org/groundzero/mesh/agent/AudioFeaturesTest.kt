@@ -275,7 +275,11 @@ class AudioFeaturesTest {
         val quiet = engine.project(SlmFeatureVector.from(silent))
         val heard = engine.project(SlmFeatureVector.from(loud))
 
-        assertTrue(heard > quiet + 0.3, "audio evidence should move the signal ($quiet -> $heard)")
+        // 0.25 rather than 0.30 since the camera landed: the three audio channels now carry
+        // 0.40 of the projection between them instead of 0.45, because the four vision slots
+        // were funded out of every existing channel (see MathEngine's weight ledger). Audio
+        // moving the signal by a quarter on this input is still the property under test.
+        assertTrue(heard > quiet + 0.25, "audio evidence should move the signal ($quiet -> $heard)")
         assertTrue(
             quiet < 0.35,
             "a still, silent phone must stay below the watch threshold, got $quiet",

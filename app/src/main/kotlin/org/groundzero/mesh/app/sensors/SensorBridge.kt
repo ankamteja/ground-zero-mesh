@@ -12,6 +12,7 @@ import org.groundzero.mesh.agent.AudioObservation
 import org.groundzero.mesh.agent.NodeAgent
 import org.groundzero.mesh.agent.SensoryWindow
 import org.groundzero.mesh.agent.SlmFeatureVector
+import org.groundzero.mesh.agent.VisionObservation
 import org.groundzero.mesh.app.mesh.MeshStack
 
 /**
@@ -47,6 +48,21 @@ class SensorBridge(
     context: Context,
     private val handler: Handler = Handler(Looper.getMainLooper()),
     private val audio: () -> AudioObservation = { AudioObservation.SILENT },
+    /**
+     * Pulled the same way [audio] is, and for the same reason. The default reports
+     * [VisionObservation.BLIND] forever, which is what a phone with no camera permission
+     * should contribute: nothing.
+     */
+    private val vision: () -> VisionObservation = { VisionObservation.BLIND },
+    /**
+     * Fired once, on the tick a sensory window opens.
+     *
+     * This is what triggers the camera burst. It is a callback rather than a direct call
+     * into [CameraBridge] because the camera needs a `LifecycleOwner` the bridge has no
+     * business knowing about, and because a burst is the sort of thing a test must be able
+     * to observe without a camera.
+     */
+    private val onWindowOpened: () -> Unit = {},
 ) : SensorEventListener {
 
     private val sensors =
@@ -118,11 +134,16 @@ class SensorBridge(
     private fun read(): Reading {
         val magnitude = SensorNormalisation.magnitude(lastX, lastY, lastZ)
         val heard = audio()
+        val seen = vision()
         return Reading(
             window = SensoryWindow(
                 audioWater = heard.water,
                 audioVoice = heard.voice,
                 audioStructural = heard.structural,
+                visionOccluded = seen.occluded,
+                visionHaze = seen.haze,
+                visionFlicker = seen.flicker,
+                visionMotion = seen.motion,
                 imuShock = SensorNormalisation.shock(magnitude),
                 imuPinned = SensorNormalisation.pinned(lastX, lastY, lastZ),
                 // No light sensor means no claim about darkness: 0.5 is the neutral the
@@ -148,6 +169,10 @@ class SensorBridge(
         if (peak == null) {
             windowPeak = reading
             windowOpenedAtMs = nowMs
+            // The one moment a picture of the scene is worth the battery it costs. Fired
+            // here rather than on every tick so the camera runs for about two seconds per
+            // incident instead of continuously.
+            onWindowOpened()
             return
         }
         windowPeak = SensoryWindow(
@@ -156,6 +181,10 @@ class SensorBridge(
             audioStructural = maxOf(peak.audioStructural, reading.audioStructural),
             imuPinned = maxOf(peak.imuPinned, reading.imuPinned),
             imuShock = maxOf(peak.imuShock, reading.imuShock),
+            visionOccluded = maxOf(peak.visionOccluded, reading.visionOccluded),
+            visionHaze = maxOf(peak.visionHaze, reading.visionHaze),
+            visionFlicker = maxOf(peak.visionFlicker, reading.visionFlicker),
+            visionMotion = maxOf(peak.visionMotion, reading.visionMotion),
             // Darkest moment, not the brightest: a phone briefly lit by a torch was still
             // buried the rest of the time.
             ambientLight = minOf(peak.ambientLight, reading.ambientLight),

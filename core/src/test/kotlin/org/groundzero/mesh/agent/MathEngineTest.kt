@@ -21,8 +21,8 @@ class MathEngineTest {
             SlmFeatureVector.AUDIO_WATER to 1.0,
             SlmFeatureVector.IMU_PINNED to 0.5,
         )
-        // 0.20 * 1.0 + 0.20 * 0.5 + 0.25 * 0.4
-        assertEquals(0.40, engine.project(v, accelMagnitude = 0.4), 1e-6)
+        // 0.18 * 1.0 + 0.18 * 0.5 + 0.25 * 0.4
+        assertEquals(0.37, engine.project(v, accelMagnitude = 0.4), 1e-6)
     }
 
     @Test

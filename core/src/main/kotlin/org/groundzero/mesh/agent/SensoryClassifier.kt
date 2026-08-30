@@ -100,12 +100,29 @@ data class SensoryWindow(
     val imuShock: Double = 0.0,
     /** Ambient light: 0 is pitch dark, 1 is open sky. */
     val ambientLight: Double = 0.5,
+    /**
+     * Camera: dark *and* featureless, in `0..1`. See [VisionFeatures].
+     *
+     * Distinct from [ambientLight] and worth keeping distinct: the light sensor says "dark",
+     * which a pocket also is. This says "dark and there is nothing in frame", which a pocket
+     * is too — but a pocket is not also pinned, shocked and silent, and it is the combination
+     * the projection weighs.
+     */
+    val visionOccluded: Double = 0.0,
+    /** Camera: bright and low-contrast — smoke, dust, steam. */
+    val visionHaze: Double = 0.0,
+    /** Camera: brightness swinging while the scene is still — fire, an arcing cable. */
+    val visionFlicker: Double = 0.0,
+    /** Camera: inter-frame change. The weakest channel in the vector, deliberately. */
+    val visionMotion: Double = 0.0,
     /** The shape the danger signal took over the window, if the detector produced one. */
     val event: SensoryEvent? = null,
 ) {
     init {
-        listOf(audioWater, audioVoice, audioStructural, imuPinned, imuShock, ambientLight)
-            .forEach { require(it in 0.0..1.0) { "sensory inputs must be 0..1, got " + it } }
+        listOf(
+            audioWater, audioVoice, audioStructural, imuPinned, imuShock, ambientLight,
+            visionOccluded, visionHaze, visionFlicker, visionMotion,
+        ).forEach { require(it in 0.0..1.0) { "sensory inputs must be 0..1, got " + it } }
     }
 }
 

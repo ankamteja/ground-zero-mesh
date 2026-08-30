@@ -56,8 +56,8 @@ class MathEngineRobustnessTest {
         MathEngine.defaultWeights()[SlmFeatureVector.IMU_PINNED] = 99.0
 
         // A later engine, constructed from the defaults, is unaffected.
-        assertEquals(0.20, MathEngine().weights[SlmFeatureVector.AUDIO_WATER], 1e-12)
-        assertEquals(0.20, MathEngine().weights[SlmFeatureVector.IMU_PINNED], 1e-12)
+        assertEquals(0.18, MathEngine().weights[SlmFeatureVector.AUDIO_WATER], 1e-12)
+        assertEquals(0.18, MathEngine().weights[SlmFeatureVector.IMU_PINNED], 1e-12)
     }
 
     // --- the saturation contract every downstream threshold is calibrated against ---
@@ -71,7 +71,8 @@ class MathEngineRobustnessTest {
 
     @Test
     fun `the engine's own defaults are accepted despite not summing to exactly one`() {
-        // 0.20+0.10+0.15+0.20+0.15+0.05+0.05+0.10 is 1.0000000000000002 in IEEE 754.
+        // The twelve weighted channels sum to slightly over 1.0 in IEEE 754 rather than to
+        // exactly 1.0. The tolerance in MathEngine exists for precisely this.
         assertTrue(MathEngine.defaultWeights().sum() > 1.0)
         MathEngine() // must not throw
     }
@@ -219,10 +220,23 @@ class MathEngineRobustnessTest {
             SlmFeatureVector.IMU_SHOCK to SensoryFlags.IMU_IMPACT,
             SlmFeatureVector.LIGHT_ENCLOSED to SensoryFlags.LOW_LIGHT,
         )
-        // IMU_STILL (0.05) and EVENT_WEIGHT (0.10) are deliberately score-only: stillness is
-        // not evidence a responder can act on, and the event weight is a shape, not a thing
-        // that was heard or felt.
-        val scoreOnly = setOf(SlmFeatureVector.IMU_STILL, SlmFeatureVector.EVENT_WEIGHT)
+        // IMU_STILL and EVENT_WEIGHT are deliberately score-only: stillness is not evidence
+        // a responder can act on, and the event weight is a shape, not a thing that was heard
+        // or felt.
+        //
+        // The four vision slots are score-only for a different and less comfortable reason:
+        // all eight flag bits are spoken for, and widening the byte is a wire-format change
+        // against a 223-byte envelope budget. They are still nameable — MathEngine.explain
+        // names the top slot and the dashboard renders the v_SLM vector — just not in the
+        // flag byte. If a bit is ever freed, vision:occluded is the one that has earned it.
+        val scoreOnly = setOf(
+            SlmFeatureVector.IMU_STILL,
+            SlmFeatureVector.EVENT_WEIGHT,
+            SlmFeatureVector.VISION_OCCLUDED,
+            SlmFeatureVector.VISION_HAZE,
+            SlmFeatureVector.VISION_FLICKER,
+            SlmFeatureVector.VISION_MOTION,
+        )
 
         (0 until SlmFeatureVector.LENGTH)
             .filter { weights[it] > 0.0 && it !in scoreOnly }
@@ -251,8 +265,8 @@ class MathEngineRobustnessTest {
         val engine = MathEngine()
         val vector = SlmFeatureVector.of(SlmFeatureVector.AUDIO_WATER to 1.0)
 
-        assertTrue(engine.explain(vector).contains("0.20"), engine.explain(vector))
-        assertTrue(!engine.explain(vector).contains("0,20"), engine.explain(vector))
+        assertTrue(engine.explain(vector).contains("0.18"), engine.explain(vector))
+        assertTrue(!engine.explain(vector).contains("0,18"), engine.explain(vector))
         assertTrue(vector.toString().contains("1.00"), vector.toString())
         assertEquals("0x21", SensoryFlags.toHex(SensoryFlags.encode(vector, manualSos = true)))
     }

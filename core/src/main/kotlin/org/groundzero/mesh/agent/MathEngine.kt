@@ -74,7 +74,18 @@ class SlmFeatureVector(values: FloatArray) {
         const val LIGHT_FLICKER = 9
         const val EVENT_WEIGHT = 10
         const val EVENT_PERSISTENCE = 11
-        // 12..15 reserved.
+
+        /** Dark *and* featureless — a lens against rubble. See [VisionFeatures]. */
+        const val VISION_OCCLUDED = 12
+
+        /** Bright and low-contrast — smoke, dust, steam. */
+        const val VISION_HAZE = 13
+
+        /** Brightness swinging while the scene is still — fire, an arcing cable. */
+        const val VISION_FLICKER = 14
+
+        /** Inter-frame change. Weakest channel here by a wide margin, deliberately. */
+        const val VISION_MOTION = 15
 
         val ZERO = SlmFeatureVector(FloatArray(LENGTH))
 
@@ -106,6 +117,10 @@ class SlmFeatureVector(values: FloatArray) {
             IMU_SHOCK to window.imuShock,
             LIGHT_ENCLOSED to (1.0 - window.ambientLight),
             EVENT_WEIGHT to (window.event?.dangerWeight ?: 0.0),
+            VISION_OCCLUDED to window.visionOccluded,
+            VISION_HAZE to window.visionHaze,
+            VISION_FLICKER to window.visionFlicker,
+            VISION_MOTION to window.visionMotion,
         )
     }
 }
@@ -354,6 +369,10 @@ class MathEngine(
             SlmFeatureVector.LIGHT_FLICKER -> "light:flicker"
             SlmFeatureVector.EVENT_WEIGHT -> "event:weight"
             SlmFeatureVector.EVENT_PERSISTENCE -> "event:persistence"
+            SlmFeatureVector.VISION_OCCLUDED -> "vision:occluded"
+            SlmFeatureVector.VISION_HAZE -> "vision:haze"
+            SlmFeatureVector.VISION_FLICKER -> "vision:flicker"
+            SlmFeatureVector.VISION_MOTION -> "vision:motion"
             else -> "slot:$slot"
         }
 
@@ -366,6 +385,33 @@ class MathEngine(
          * in danger, not by how loud it is: rushing water and a pinned device are strong,
          * a voice is weaker (a voice is also a rescuer's voice), enclosure is weakest because
          * a phone in a pocket is dark too.
+         *
+         * ### Ledger: the camera's 0.12, and where it came from
+         *
+         * The four vision slots did not add weight, they took it. Every pre-existing channel
+         * was cut by roughly a tenth of itself (water 0.20 to 0.18, structural and shock 0.15
+         * to 0.13, and so on) to free exactly 0.12, because the sum is load-bearing: above
+         * 1.0 the projection saturates before the IMU term and every threshold downstream —
+         * the watch at 0.35, the alarm at 0.70, the first-hand floor at 0.45 — quietly stops
+         * meaning what it was calibrated to mean.
+         *
+         * The split inside that 0.12 is by specificity, on the same principle as the rest:
+         *
+         * - `vision:occluded` 0.05 — dark *and* featureless is the closest thing the camera
+         *   has to direct evidence of entrapment, and it corroborates `imu:pinned` from an
+         *   independent sensor.
+         * - `vision:haze` 0.03 and `vision:flicker` 0.03 — smoke and fire are real and
+         *   dangerous, but a hazy frame is also a fogged lens and a flickering one is also a
+         *   failing fluorescent tube.
+         * - `vision:motion` 0.01 — almost nothing, on purpose. Motion is the easiest thing to
+         *   measure and the least specific: a rescuer walking past raises it exactly as much
+         *   as anything else does. It is here to be visible in the "why", not to move a score.
+         *
+         * Note also what vision does *not* get: a bit in the flag byte. All eight are spoken
+         * for (see [SensoryFlags]), and widening it is a wire-format change against a 223-byte
+         * envelope budget. Vision therefore reaches a responder through the score and the
+         * `v_SLM` slots, and an occluded frame corroborates the existing `LOW_LIGHT` bit
+         * rather than claiming a new one.
          */
         /**
          * How far the weight sum may exceed 1.0 and still be accepted.
@@ -380,14 +426,18 @@ class MathEngine(
         fun defaultWeights(): DoubleArray = DEFAULT_WEIGHTS.copyOf()
 
         private val DEFAULT_WEIGHTS: DoubleArray = DoubleArray(SlmFeatureVector.LENGTH).apply {
-            this[SlmFeatureVector.AUDIO_WATER] = 0.20
-            this[SlmFeatureVector.AUDIO_VOICE] = 0.10
-            this[SlmFeatureVector.AUDIO_STRUCTURAL] = 0.15
-            this[SlmFeatureVector.IMU_PINNED] = 0.20
-            this[SlmFeatureVector.IMU_SHOCK] = 0.15
-            this[SlmFeatureVector.IMU_STILL] = 0.05
-            this[SlmFeatureVector.LIGHT_ENCLOSED] = 0.05
-            this[SlmFeatureVector.EVENT_WEIGHT] = 0.10
+            this[SlmFeatureVector.AUDIO_WATER] = 0.18
+            this[SlmFeatureVector.AUDIO_VOICE] = 0.09
+            this[SlmFeatureVector.AUDIO_STRUCTURAL] = 0.13
+            this[SlmFeatureVector.IMU_PINNED] = 0.18
+            this[SlmFeatureVector.IMU_SHOCK] = 0.13
+            this[SlmFeatureVector.IMU_STILL] = 0.04
+            this[SlmFeatureVector.LIGHT_ENCLOSED] = 0.04
+            this[SlmFeatureVector.EVENT_WEIGHT] = 0.09
+            this[SlmFeatureVector.VISION_OCCLUDED] = 0.05
+            this[SlmFeatureVector.VISION_HAZE] = 0.03
+            this[SlmFeatureVector.VISION_FLICKER] = 0.03
+            this[SlmFeatureVector.VISION_MOTION] = 0.01
         }
 
         /**
