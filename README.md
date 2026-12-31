@@ -8,6 +8,21 @@ It behaves like an immune system: no single node is in charge. Every node observ
 locally, scores its own situation, shares with neighbours, and the useful global
 picture — where the surviving clusters are, who is closest to dying — emerges from that.
 
+**[Watch the Round 2 demo](https://youtu.be/CrPlfOpY4iY)**: the app on three physical phones,
+with the live responder board on a laptop.
+
+## Status
+
+| What | Status |
+|---|---|
+| Automated tests | **420 passing** on `feat/on-device-slm` (core 346, app 74). `main` has 378 (core 304, app 74): the 42 extra cover the battery gate (21), camera evidence (16) and on-device advisor (5). |
+| Three physical phones | **Run.** A live SOS from a phone reached the responder's board over Nearby Connections (31 Aug 2026, recorded in commit `24a4739`). |
+| Responder board on a phone | **Run** on a Samsung Galaxy S25, with no internet connection. |
+| Multi-hop relay | **Verified** at four hops across three chained relay processes on a laptop, and in simulation. |
+| Laptop TCP relay | **Run** from an emulated victim phone to the board on a real phone. |
+| Phones spread through a real building | Not tested yet. |
+| LoRa bridge on real radio hardware | Written and unit-tested, not tested on hardware yet. |
+
 ## Four layers
 
 | Layer | Role |
@@ -29,7 +44,7 @@ picture — where the surviving clusters are, who is closest to dying — emerge
 - **Stage 3, ~500ms–30s** — the enriched report re-broadcasts on the *same* incident
   timestamp, so it updates the existing incident rather than raising a second alert.
 
-On-device inference never produces text — only the 16-float vector. The score comes from a
+The danger score never depends on generated text, only on the 16-float vector. It comes from a
 linear projection whose contributing feature can always be named.
 
 ## Locked decisions
@@ -60,6 +75,8 @@ app/    the Android app.
         sensors/     SensorBridge, SensorNormalisation — accelerometer + light into the agent
         mesh/        MeshStack — the process-wide handle the service publishes
         gateway/     GatewayServer (NanoHTTPD) + the on-phone responder dashboard
+slm/    the on-device model: llama.cpp (pinned at b6100) running Qwen3 0.6B on the phone.
+        Advisory text only. Fetch the model with tools/fetch-model.sh before building the APK.
 docs/   docs/architecture.md — the ported-formula ledger.
         docs/simulation_dashboard.html — the 3D digital-twin viewer for SimulationRunner's output.
 ```
@@ -135,17 +152,8 @@ responder, the same shape the physical 15–30m separation enforces in the three
 4. Press SOS on the victim phone. The laptop terminal prints `relayed=` counts moving,
    the same signal the physical relay's counters give in the three-phone demo.
 
-Not yet run on real hardware — see `docs/architecture.md`'s LAN relay ledger entry for what
-is and is not verified.
-
-## What's real vs. simulated right now
-
-Every layer above is implemented and unit-tested (`core` alone is 304 tests, 378 across both
-modules). Verified on a single real phone (Samsung S25): the mesh service, the responder
-board — including opening on the phone that serves it — and a real incident ranked and
-answered by the AI advisor. **Not yet run** is the actual multi-device field test: two phones
-over Nearby with a real relay hop, or the laptop relay over a real network. See `TODO.md` for
-the exact gap.
+This path has carried an SOS from an emulated victim phone to the board on a real phone. See
+`docs/architecture.md`'s LAN relay entry for the details.
 
 ## Contributing
 
@@ -153,3 +161,7 @@ Never push to `main`. One phase-ish concern per PR. `./gradlew :core:test` green
 opening one. Do not change `core/` without saying so in the PR title. See
 [`TODO.md`](TODO.md) for the shared plan and [`docs/architecture.md`](docs/architecture.md)
 for the ported-formula ledger.
+
+## Licence
+
+[MIT](LICENSE). llama.cpp, the Qwen3 model and the Atkinson Hyperlegible font keep their own licences.
